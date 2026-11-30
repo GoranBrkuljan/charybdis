@@ -51,7 +51,7 @@ impl<'frame, 'metadata> DeserializeValue<'frame, 'metadata> for Counter {
         typ: &'metadata ColumnType<'metadata>,
         v: Option<FrameSlice<'frame>>,
     ) -> Result<Self, DeserializationError> {
-        let counter = CqlCounter::deserialize(typ, v)?;
+        let counter = <CqlCounter as DeserializeValue<'frame, 'metadata>>::deserialize(typ, v)?;
         Ok(Counter(counter.0))
     }
 }
@@ -154,7 +154,7 @@ impl<'frame, 'metadata> DeserializeValue<'frame, 'metadata> for Duration {
         typ: &'metadata ColumnType<'metadata>,
         v: Option<FrameSlice<'frame>>,
     ) -> Result<Self, DeserializationError> {
-        let duration = CqlDuration::deserialize(typ, v)?;
+        let duration = <CqlDuration as DeserializeValue<'frame, 'metadata>>::deserialize(typ, v)?;
 
         Ok(Duration(duration))
     }
@@ -166,7 +166,7 @@ impl SerializeValue for Duration {
         typ: &ColumnType,
         writer: CellWriter<'b>,
     ) -> Result<WrittenCellProof<'b>, SerializationError> {
-        self.0.serialize(typ, writer)
+        SerializeValue::serialize(&self.0, typ, writer)
     }
 }
 
@@ -490,7 +490,7 @@ impl<'frame, 'metadata> DeserializeValue<'frame, 'metadata> for Timeuuid {
         typ: &'metadata ColumnType<'metadata>,
         v: Option<FrameSlice<'frame>>,
     ) -> Result<Self, DeserializationError> {
-        let uuid = CqlTimeuuid::deserialize(typ, v)?;
+        let uuid = <CqlTimeuuid as DeserializeValue<'frame, 'metadata>>::deserialize(typ, v)?;
         Ok(Timeuuid::from(uuid))
     }
 }

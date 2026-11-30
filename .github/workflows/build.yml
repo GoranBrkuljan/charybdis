@@ -52,6 +52,11 @@ jobs:
         run: cargo clippy --verbose
       - name: Cargo check
         run: cargo check --verbose
+      # Another dependency of a project can turn these features on. The driver's and serde's traits
+      # then both have a `serialize` or `deserialize` for the same type, and a call that does not name
+      # its trait no longer compiles.
+      - name: Cargo check with serde features of dependencies
+        run: cargo check --verbose -p charybdis --all-targets --features migrate,scylla/serde,num-bigint/serde
       - name: Build
         run: cargo build --verbose
       - name: Install Charybdis Migration Tool
