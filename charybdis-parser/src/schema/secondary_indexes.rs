@@ -46,7 +46,7 @@ impl<'frame, 'metadata> DeserializeValue<'frame, 'metadata> for SecondaryIndex {
     ) -> Result<Self, DeserializationError> {
         match v {
             Some(slice) => {
-                let value: CqlValue = CqlValue::deserialize(typ, Some(slice))?;
+                let value = <CqlValue as DeserializeValue<'frame, 'metadata>>::deserialize(typ, Some(slice))?;
                 if let CqlValue::Map(map) = value {
                     let target = map[0].1.clone();
 
