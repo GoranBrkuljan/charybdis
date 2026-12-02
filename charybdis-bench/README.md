@@ -72,9 +72,10 @@ CHARYBDIS_BENCH_SETUP="One ScyllaDB node in Docker on the same machine: ..." \
 SCYLLA_URI=127.0.0.1:9042 taskset -c 0-7 cargo bench -p charybdis_bench
 ```
 
-The README shows `results/benchmarks.svg` from `main`, and its text only says that the difference is
-noise: check that this still holds before committing the results. To draw the chart and the table again
-from a results file, without running the benchmark:
+The README shows `results/benchmarks.svg` from `main`, a sentence saying that the difference is noise,
+and a sample of four operations from `results/results.md`: before committing the results, check that
+the sentence still holds and update the sample. To draw the chart and the table again from a results
+file, without running the benchmark:
 
 ```sh
 cargo run -p charybdis_bench --bin render -- charybdis-bench/results/results.json
