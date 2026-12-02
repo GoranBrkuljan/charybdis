@@ -4,7 +4,7 @@ use std::time::Duration;
 
 // A single contact point: the driver discovers the other nodes from it. Since driver 1.6 every node
 // is expected to listen on the port of the contact point, so the nodes that docker-compose publishes
-// on other host ports (9043, 9044) must not be listed here.
+// on other host ports (9043, 9044) must not be listed here. `SCYLLA_URI` replaces it.
 const NODE: &str = "127.0.0.1:9042";
 const KEYSPACE: &str = "charybdis";
 const CACHE_SIZE: usize = 1000;
@@ -13,8 +13,9 @@ const EVENTUALLY_ATTEMPTS: u32 = 100;
 const EVENTUALLY_INTERVAL: Duration = Duration::from_millis(100);
 
 pub async fn db_session() -> CachingSession {
+    let node = std::env::var("SCYLLA_URI").unwrap_or_else(|_| NODE.to_string());
     let db_session = SessionBuilder::new()
-        .known_node(NODE)
+        .known_node(node)
         .use_keyspace(KEYSPACE, false)
         .build()
         .await

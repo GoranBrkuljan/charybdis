@@ -12,28 +12,45 @@
 
 #### Charybdis is a ORM layer on top of [ScyllaDB Rust Driver](https://github.com/scylladb/scylla-rust-driver) focused on easy of use and performance
 
+## Performance
+
+Charybdis generates the CQL of every operation at compile time and executes it as a prepared statement, so the database
+does the same work as for queries written by hand. The
+[benchmark](https://github.com/goshi-goruma/charybdis/tree/main/charybdis-bench) runs every operation that Charybdis
+supports next to the same operation written with the ScyllaDB driver alone: the same CQL, prepared, on the same
+connections, with rows read by the driver's own derive macros.
+
+Charybdis vs. the ScyllaDB driver alone, for 22 operations
+
+In general, the difference is noise: a few percent either way, about as much as the results change from one run to the
+next.
+
+| Operation               | Driver alone | Charybdis | Difference | Faster       |
+|-------------------------|-------------:|----------:|-----------:|--------------|
+| Find by primary key     |      19.7 µs |   19.9 µs |      +1.0% | Driver alone |
+| Custom query (100 rows) |       178 µs |    178 µs |       0.0% | Neither      |
+| Batch insert (100 rows) |       740 µs |    719 µs |      −2.8% | Charybdis    |
+
 ## Usage considerations:
 
 - Provide and expressive API for CRUD & Complex Statement operations on model as a whole
-- Provide easy way to work with subset of model fields by using automatically
-  generated `partial_<model>!` macro
+- Provide easy way to work with subset of model fields by using automatically generated `partial_<model>!` macro
 - Provide easy way to run complex queries by using automatically generated `find_<model>!` macro
-- Automatic migration tool analyzes the project files and runs migrations according to differences
-  between the model definition and database
+- Automatic migration tool analyzes the project files and runs migrations according to differences between the model
+  definition and database
 
 ## Performance consideration:
 
 - It uses prepared statements (shard/token aware) -> bind values
 - It expects `CachingSession` as a session arg for operations
 - Queries are macro generated str constants (no concatenation at runtime)
-- By using `find_<model>!` macro we can run complex queries that are generated at compile time
-  as `&'static str`
-- Although it has expressive API it's thin layer on top of scylla_rust_driver, and it does not
-  introduce any significant
-  overhead
+- By using `find_<model>!` macro we can run complex queries that are generated at compile time as `&'static str`
+- Although it has expressive API it's thin layer on top of scylla_rust_driver, and it does not introduce any significant
+  overhead: see [Performance](#performance)
 
 ## Table of Contents
 
+- [Performance](#performance)
 - [Charybdis Models](#charybdis-models)
     - [Define Tables](#define-tables)
     - [Define UDTs](#Define-UDT)
@@ -70,8 +87,8 @@
 
 ## Charybdis Models
 
-Before getting started, ensure that the scylla dependency is included in your `Cargo.toml` file. The
-version of scylla should match the one used by the charybdis crate.
+Before getting started, ensure that the scylla dependency is included in your `Cargo.toml` file. The version of scylla
+should match the one used by the charybdis crate.
 
 ```toml
 [dependencies]
@@ -121,8 +138,8 @@ charybdis = "1.2"
 
 🚨 [UDT fields must be in the same order as they are in the database](https://rust-driver.docs.scylladb.com/stable/data-types/udt.html).
 
-Note that in order for migration to correctly detect changes on each migration, `type_name` has to
-match struct name. So if we have `struct ReorderData` we have to use
+Note that in order for migration to correctly detect changes on each migration, `type_name` has to match struct name. So
+if we have `struct ReorderData` we have to use
 `#[charybdis_udt_model(type_name = reorderdata)]` - without underscores.
 
 ### Define Materialized Views
@@ -160,11 +177,9 @@ Resulting auto-generated migration query will be:
 ## Automatic migration
 
 * <a name="automatic-migration"></a>
-  `charybdis-migrate` enables automatic migration to database without need to write migrations by
-  hand.
-  It iterates over project files and generates migrations based on differences between model
-  definitions and database.
-  It supports following operations:
+  `charybdis-migrate` enables automatic migration to database without need to write migrations by hand. It iterates over
+  project files and generates migrations based on differences between model definitions and database. It supports
+  following operations:
     - Create new tables
     - Create new columns
     - Drop columns
@@ -206,14 +221,12 @@ Resulting auto-generated migration query will be:
     * ⚠️ Always run migrations from desired directories ('src' or 'test'), to avoid scanning
       'target' or other large directories.
 
-    * ⚠️ If you are working with **existing** datasets, before running migration you need to make
-      sure
-      that your **model** definitions structure matches the database in respect to table names,
-      column names, column types,partition keys,clustering keys and secondary indexes so you don't
-      alter structure accidentally. If structure is matched, it will not run any migrations. As
-      mentioned above, in case there is no model definition for table, it will **not** drop it. In
-      future, we will add `modelize` command that will generate `src/models` files from existing
-      data source.
+    * ⚠️ If you are working with **existing** datasets, before running migration you need to make sure that your
+      **model** definitions structure matches the database in respect to table names, column names, column
+      types,partition keys,clustering keys and secondary indexes so you don't alter structure accidentally. If structure
+      is matched, it will not run any migrations. As mentioned above, in case there is no model definition for table, it
+      will **not** drop it. In future, we will add `modelize` command that will generate `src/models` files from
+      existing data source.
     * ⚠️ Make sure that nested collections are 'Frozen' as per ScyllaDB requirement, so when using `--drop-and-replace`
       flag, it will drop and recreate columns.
 
@@ -258,8 +271,7 @@ Resulting auto-generated migration query will be:
 
 ## Basic Operations:
 
-For each operation you need to bring respective trait into scope. They are defined
-in `charybdis::operations` module.
+For each operation you need to bring respective trait into scope. They are defined in `charybdis::operations` module.
 
 ### Insert
 
@@ -391,11 +403,10 @@ in `charybdis::operations` module.
     )]
     pub struct Post {...}
     ```
-  We get automatically generated `find_post!` macro that follows convention `find_<struct_name>!`.
-  It can be used to create custom queries.
+  We get automatically generated `find_post!` macro that follows convention `find_<struct_name>!`. It can be used to
+  create custom queries.
 
-  Following will return stream of `Post` models, and query will be constructed at compile time
-  as `&'static str`.
+  Following will return stream of `Post` models, and query will be constructed at compile time as `&'static str`.
 
     ```rust,ignore
     // automatically generated macro rule
@@ -440,8 +451,7 @@ in `charybdis::operations` module.
           post_ids: List<Uuid>,
       }
       ```
-    - `push_to_<field_name>` and `pull_from_<field_name>` methods are generated for each collection
-      field.
+    - `push_to_<field_name>` and `pull_from_<field_name>` methods are generated for each collection field.
        ```rust,ignore
        let user: User;
 
@@ -465,8 +475,7 @@ in `charybdis::operations` module.
           comments: Counter,
       }
       ```
-    - We can use `increment_<field_name>` and `decrement_<field_name>` methods to update counter
-      fields.
+    - We can use `increment_<field_name>` and `decrement_<field_name>` methods to update counter fields.
       ```rust,ignore
       let post_counter: PostCounter;
       post_counter.increment_likes(1).execute(&session).await;
@@ -517,8 +526,7 @@ in `charybdis::operations` module.
 
 ## Configuration
 
-Every operation returns `CharybdisQuery` that can be configured before execution with method
-chaining.
+Every operation returns `CharybdisQuery` that can be configured before execution with method chaining.
 
 ```rust,ignore
 let user: User = User::find_by_id(id)
@@ -672,8 +680,7 @@ In case we need to run operations on native model, we can use `as_native` method
 
 ### Naming Convention
 
-For clarity, follow the pattern: `Purpose + Original Struct Name`.
-Examples:
+For clarity, follow the pattern: `Purpose + Original Struct Name`. Examples:
 
 - `UpdateAddressUser` - For updating a user's address
 - For updating a user's cover image `UpdateCoverImageUser`
@@ -681,16 +688,14 @@ Examples:
 
 ## Callbacks
 
-Callbacks are convenient way to run additional logic on model before or after certain operations.
-E.g.
+Callbacks are convenient way to run additional logic on model before or after certain operations. E.g.
 
 - we can use `before_insert` to set default values and/or validate model before insert.
 - we can use `after_update` to update other data sources, e.g. elastic search.
 
 ### Implementation:
 
-1) Let's say we define custom extension that will be used to
-   update elastic document on every post update:
+1) Let's say we define custom extension that will be used to update elastic document on every post update:
     ```rust,ignore
     pub struct AppExtensions {
         pub elastic_client: ElasticClient,
@@ -760,11 +765,9 @@ E.g.
     - `after_update`
     - `after_delete`
 - ### Triggering Callbacks
-  In order to trigger callback we use `<operation>_cb`.
-  method: `insert_cb`, `update_cb`, `delete_cb` according traits.
-  This enables us to have clear distinction between `insert` and insert with
-  callbacks (`insert_cb`).
-  Just as on main operation, we can configure callback operation query before execution.
+  In order to trigger callback we use `<operation>_cb`. method: `insert_cb`, `update_cb`, `delete_cb` according traits.
+  This enables us to have clear distinction between `insert` and insert with callbacks (`insert_cb`). Just as on main
+  operation, we can configure callback operation query before execution.
   ```rust,ignore
    use charybdis::operations::{DeleteWithCallbacks, InsertWithCallbacks, UpdateWithCallbacks};
 
@@ -840,8 +843,7 @@ For each collection field, we get following:
     ```
 
 3) ### Generated Collection Methods:
-   `push_to_<field_name>` and `pull_from_<field_name>` methods are generated for each collection
-   field.
+   `push_to_<field_name>` and `pull_from_<field_name>` methods are generated for each collection field.
 
     ```rust,ignore
     let user: User::new();
@@ -879,14 +881,13 @@ pub struct User {
 }
 ```
 
-So field `organization` will be ignored in all operations and
-default value will be used when deserializing from other data sources.
-It can be used to hold data that is not persisted in database.
+So field `organization` will be ignored in all operations and default value will be used when deserializing from other
+data sources. It can be used to hold data that is not persisted in database.
 
 ## Custom Fields
 
-Any rust type can be used directly in table or UDT definition.
-User must choose a ScyllaDB backing type (such as "TinyInt" or "Text")
+Any rust type can be used directly in table or UDT definition. User must choose a ScyllaDB backing type (such as
+"TinyInt" or "Text")
 and implement `SerializeValue` and `DeserializeValue` traits:
 
 ```rust,ignore
