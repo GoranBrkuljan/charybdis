@@ -1,19 +1,25 @@
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use crate::errors::CharybdisError;
 use crate::model::Model;
 use crate::options::{Consistency, ExecutionProfileHandle, RetryPolicy, SerialConsistency};
 use crate::query::{CharybdisQuery, QueryExecutor, QueryValue};
+use futures::future::try_join_all;
 use scylla::client::caching_session::CachingSession;
+use scylla::errors::ExecutionError;
 use scylla::observability::history::HistoryListener;
 use scylla::response::query_result::QueryResult;
 use scylla::serialize::SerializationError;
 use scylla::serialize::row::{RowSerializationContext, SerializeRow};
 use scylla::serialize::writers::RowWriter;
-use scylla::statement::batch::{Batch, BatchType};
+use scylla::statement::batch::{Batch, BatchStatement, BatchType};
+use scylla::statement::unprepared::Statement;
 
 pub struct CharybdisModelBatch<'a, Val: SerializeRow, M: Model> {
+    /// The configuration of the batch. Its statements are kept in `statements` until it is executed.
     inner: Batch,
+    statements: Vec<Cow<'static, str>>,
     values: Vec<QueryValue<'a, Val, M>>,
 }
 
@@ -21,6 +27,7 @@ impl<'a, Val: SerializeRow, M: Model> CharybdisModelBatch<'a, Val, M> {
     pub fn new() -> Self {
         Self {
             inner: Batch::default(),
+            statements: Vec::new(),
             values: Vec::new(),
         }
     }
@@ -28,6 +35,7 @@ impl<'a, Val: SerializeRow, M: Model> CharybdisModelBatch<'a, Val, M> {
     pub fn unlogged() -> Self {
         Self {
             inner: Batch::new(BatchType::Unlogged),
+            statements: Vec::new(),
             values: Vec::new(),
         }
     }
@@ -35,12 +43,18 @@ impl<'a, Val: SerializeRow, M: Model> CharybdisModelBatch<'a, Val, M> {
     pub(crate) fn from_batch(batch: &Batch) -> Self {
         Self {
             inner: batch.clone(),
+            statements: Vec::new(),
             values: Vec::new(),
         }
     }
 
-    fn append_query_to_batch(&mut self, statement: &str) {
-        self.inner.append_statement(statement);
+    fn append_query_to_batch(&mut self, statement: impl Into<Cow<'static, str>>) {
+        self.statements.push(statement.into());
+    }
+
+    fn reserve(&mut self, additional: usize) {
+        self.statements.reserve(additional);
+        self.values.reserve(additional);
     }
 
     pub fn consistency(mut self, consistency: Consistency) -> Self {
@@ -156,9 +170,7 @@ impl<'a, Val: SerializeRow, M: Model> CharybdisModelBatch<'a, Val, M> {
         for chunk in chunks {
             let mut batch: CharybdisModelBatch<M, M> = CharybdisModelBatch::from_batch(&self.inner);
 
-            for model in chunk {
-                batch.append_delete(model);
-            }
+            batch.append_deletes(chunk);
 
             batch.execute(db_session).await?;
         }
@@ -205,6 +217,8 @@ impl<'a, Val: SerializeRow, M: Model> CharybdisModelBatch<'a, Val, M> {
     }
 
     pub fn append_statements(&mut self, statement: &str, values: Vec<Val>) -> Result<(), CharybdisError> {
+        self.reserve(values.len());
+
         for val in values {
             self.append_statement(statement, val);
         }
@@ -225,6 +239,8 @@ impl<'a, Val: SerializeRow, M: Model> CharybdisModelBatch<'a, Val, M> {
     }
 
     pub fn append_inserts(&mut self, iter: &'a [M]) -> &mut Self {
+        self.reserve(iter.len());
+
         for model in iter {
             self.append_insert(model);
         }
@@ -238,6 +254,8 @@ impl<'a, Val: SerializeRow, M: Model> CharybdisModelBatch<'a, Val, M> {
     }
 
     pub fn append_inserts_if_not_exist(&mut self, iter: &'a [M]) -> &mut Self {
+        self.reserve(iter.len());
+
         for model in iter {
             self.append_insert_if_not_exist(model);
         }
@@ -257,6 +275,8 @@ impl<'a, Val: SerializeRow, M: Model> CharybdisModelBatch<'a, Val, M> {
     }
 
     pub fn append_updates(&mut self, iter: &'a [M]) -> &mut Self {
+        self.reserve(iter.len());
+
         for model in iter {
             self.append_update(model);
         }
@@ -276,6 +296,8 @@ impl<'a, Val: SerializeRow, M: Model> CharybdisModelBatch<'a, Val, M> {
     }
 
     pub fn append_deletes(&mut self, iter: &[M]) -> &mut Self {
+        self.reserve(iter.len());
+
         for model in iter {
             self.append_delete(model);
         }
@@ -289,6 +311,8 @@ impl<'a, Val: SerializeRow, M: Model> CharybdisModelBatch<'a, Val, M> {
     }
 
     pub fn append_deletes_by_partition_key(&mut self, iter: &'a [M]) -> &mut Self {
+        self.reserve(iter.len());
+
         for model in iter {
             self.append_delete_by_partition_key(model);
         }
@@ -296,14 +320,20 @@ impl<'a, Val: SerializeRow, M: Model> CharybdisModelBatch<'a, Val, M> {
     }
 
     pub fn append_statement(&mut self, statement: &str, val: Val) -> &mut Self {
-        self.append_query_to_batch(statement);
+        self.append_query_to_batch(statement.to_owned());
         self.values.push(QueryValue::Owned(val));
         self
     }
 
+    /// Executes the batch, with its statements prepared: each distinct one is looked up once in the
+    /// cache of prepared statements of `db_session`.
     pub async fn execute(&self, db_session: &CachingSession) -> Result<QueryResult, CharybdisError> {
+        let batch = prepare_batch(db_session, &self.inner, &self.statements)
+            .await
+            .map_err(|e| CharybdisError::BatchError(M::DB_MODEL_NAME, e))?;
+
         let result = db_session
-            .batch(&self.inner, &self.values)
+            .batch(&batch, &self.values)
             .await
             .map_err(|e| CharybdisError::BatchError(M::DB_MODEL_NAME, e))?;
 
@@ -382,7 +412,9 @@ impl SerializeRow for SerializeRowBox<'_> {
 }
 
 pub struct CharybdisBatch<'a> {
+    /// The configuration of the batch. Its statements are kept in `statements` until it is executed.
     inner: Batch,
+    statements: Vec<&'static str>,
     values: Vec<SerializeRowBox<'a>>,
 }
 
@@ -390,6 +422,7 @@ impl<'a> CharybdisBatch<'a> {
     pub fn new() -> Self {
         Self {
             inner: Batch::default(),
+            statements: Vec::new(),
             values: Vec::new(),
         }
     }
@@ -397,6 +430,7 @@ impl<'a> CharybdisBatch<'a> {
     pub fn unlogged() -> Self {
         Self {
             inner: Batch::new(BatchType::Unlogged),
+            statements: Vec::new(),
             values: Vec::new(),
         }
     }
@@ -407,16 +441,22 @@ impl<'a> CharybdisBatch<'a> {
         M: Model + Sync + Send,
         RtQe: QueryExecutor<M>,
     {
-        self.inner.append_statement(query.query_string);
+        self.statements.push(query.query_string);
 
         self.values.push(SerializeRowBox::new(query.values));
 
         self
     }
 
+    /// Executes the batch, with its statements prepared: each distinct one is looked up once in the
+    /// cache of prepared statements of `db_session`.
     pub async fn execute(&self, db_session: &CachingSession) -> Result<QueryResult, CharybdisError> {
+        let batch = prepare_batch(db_session, &self.inner, &self.statements)
+            .await
+            .map_err(|e| CharybdisError::BatchError("QueryBatchError", e))?;
+
         let result = db_session
-            .batch(&self.inner, &self.values)
+            .batch(&batch, &self.values)
             .await
             .map_err(|e| CharybdisError::BatchError("QueryBatchError", e))?;
 
@@ -428,4 +468,50 @@ impl Default for CharybdisBatch<'_> {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Returns a batch with the configuration of `batch` and the prepared `statements`.
+///
+/// Given unprepared statements, [`CachingSession::batch`] would prepare them on every execution: it
+/// clones the batch and looks up each statement in the cache. A batch mostly repeats a few
+/// statements, so here each distinct one is looked up once.
+async fn prepare_batch(
+    db_session: &CachingSession,
+    batch: &Batch,
+    statements: &[impl AsRef<str>],
+) -> Result<Batch, ExecutionError> {
+    let mut distinct: Vec<&str> = Vec::new();
+    // for each statement of the batch, the index of its text in `distinct`
+    let mut indices = Vec::with_capacity(statements.len());
+
+    for statement in statements {
+        let statement = statement.as_ref();
+        // a model appends the same constants, which mostly have the same address
+        let index = distinct
+            .iter()
+            .position(|known| std::ptr::eq(*known, statement) || *known == statement);
+
+        match index {
+            Some(index) => indices.push(index),
+            None => {
+                indices.push(distinct.len());
+                distinct.push(statement);
+            }
+        }
+    }
+
+    let prepared = try_join_all(
+        distinct
+            .into_iter()
+            .map(|statement| async move { db_session.add_prepared_statement(&Statement::new(statement)).await }),
+    )
+    .await?;
+
+    let mut prepared_batch = batch.clone();
+    prepared_batch.statements = indices
+        .into_iter()
+        .map(|index| BatchStatement::PreparedStatement(prepared[index].clone()))
+        .collect();
+
+    Ok(prepared_batch)
 }

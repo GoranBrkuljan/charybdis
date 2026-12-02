@@ -1,3 +1,4 @@
+mod batch;
 mod callbacks;
 mod common;
 mod counters;
