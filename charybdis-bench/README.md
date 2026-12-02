@@ -2,7 +2,7 @@
 
 This benchmark runs every operation that Charybdis provides next to the same operation written with
 the [ScyllaDB Rust driver](https://github.com/scylladb/scylla-rust-driver) alone, and measures how much
-time Charybdis adds. The results are in the [main README](../charybdis/README.md#performance).
+time Charybdis adds. A sample of the results is in the [main README](../charybdis/README.md#performance).
 
 ## What is compared
 
@@ -64,19 +64,13 @@ runs the scenarios whose id contains `find`.
 
 A run writes `results.json`, the table `results.md` and the chart `benchmarks.svg`.
 
-## Updating the results of the README
+## Updating the README
+
+The README shows a sample of a run, from its `results.md`, under a sentence saying that the difference
+is noise. After a new run, check that the sentence still holds, and update the sample.
+
+To draw the chart and the table again from a results file, without running the benchmark:
 
 ```sh
-CHARYBDIS_BENCH_OUT=results \
-CHARYBDIS_BENCH_SETUP="One ScyllaDB node in Docker on the same machine: ..." \
-SCYLLA_URI=127.0.0.1:9042 taskset -c 0-7 cargo bench -p charybdis_bench
-```
-
-The README shows `results/benchmarks.svg` from `main`, a sentence saying that the difference is noise,
-and a sample of four operations from `results/results.md`: before committing the results, check that
-the sentence still holds and update the sample. To draw the chart and the table again from a results
-file, without running the benchmark:
-
-```sh
-cargo run -p charybdis_bench --bin render -- charybdis-bench/results/results.json
+cargo run -p charybdis_bench --bin render -- target/tmp/charybdis-bench/results.json
 ```

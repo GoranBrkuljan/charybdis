@@ -2,7 +2,7 @@
 //! benchmark:
 //!
 //! ```sh
-//! cargo run -p charybdis_bench --bin render -- charybdis-bench/results/results.json
+//! cargo run -p charybdis_bench --bin render -- target/tmp/charybdis-bench/results.json
 //! ```
 
 use std::error::Error;
