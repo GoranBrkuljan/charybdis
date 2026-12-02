@@ -167,13 +167,11 @@ if we have `struct ReorderData` we have to use
 Resulting auto-generated migration query will be:
 
   ```sql
-  CREATE
-MATERIALIZED VIEW IF NOT EXISTS users_by_email
-  AS
-SELECT created_at, updated_at, username, email, id
-FROM users
-WHERE email IS NOT NULL
-  AND id IS NOT NULL PRIMARY KEY (email, id)
+  CREATE MATERIALIZED VIEW IF NOT EXISTS users_by_email
+  AS SELECT created_at, updated_at, username, email, id
+  FROM users
+  WHERE email IS NOT NULL AND id IS NOT NULL
+  PRIMARY KEY (email, id)
   ```
 
 ## Automatic migration
